@@ -34,6 +34,8 @@ pnpm package:linux  # AppImage
 pnpm package:mac    # DMG
 ```
 
+**Releases** ([ADR-0017](docs/adr/0017-auto-update-from-github-releases.md)): bump `version` in `package.json`, merge to `main`, then `git tag vX.Y.Z && git push origin vX.Y.Z`. `.github/workflows/release.yml` runs lint, typecheck and tests, refuses a tag that does not match `package.json`, and uploads the installer, its blockmap and `latest.yml` to a **draft** release. Installed launchers only see it once the draft is published by hand on GitHub. The build-time variables come from the repository's Actions secrets, not `.env`. A published version number is never reused, and a rollback is a higher version.
+
 Package manager is **pnpm** (not npm or yarn). `package.json` lists `pnpm.onlyBuiltDependencies` — pnpm 10 skips postinstall scripts unless a package is on it. `electron` is deliberately **not** there: since Electron 42 the package has no postinstall and downloads its binary on first use, but electron-vite reads `node_modules/electron/path.txt` directly and fails with "Electron uninstall" if the binary is missing. That is why `pnpm dev` and `pnpm preview` run `install-electron` first (it exits at once when the binary is already there).
 
 ## Verifying Changes
@@ -66,7 +68,8 @@ Main Process (src/main/)          Preload (src/preload/)       Renderer (src/ren
 │   ├── ManifestManager.ts                                      │   ├── firebase.ts
 │   ├── ModLoaderManager.ts                                     │   └── firestoreService.ts (toModpack)
 │   ├── MinecraftDownloadManager.ts                             ├── hooks/
-│   └── SkinManager.ts (Mojang profile, skin vault)             │   ├── useServers.ts
+│   ├── SkinManager.ts (Mojang profile, skin vault)             │   ├── useServers.ts
+│   └── UpdateManager.ts (the launcher's own updates)           │
 ├── types/ (config.json, pack manifest, Mojang version JSON)    │   └── useIpcResource.ts
 ├── windows/msftAuth.ts (Microsoft sign-in window)              └── components/{feature}/
 ├── constants.ts (build-time MICROSOFT_CLIENT_ID)
@@ -79,6 +82,7 @@ Main Process (src/main/)          Preload (src/preload/)       Renderer (src/ren
     ├── launch.ipc.ts
     ├── logs.ipc.ts (logs:export)
     ├── skins.ipc.ts (skins:*)
+    ├── update.ipc.ts (update:*)
     └── window.ipc.ts (controls, maximize state, close guard)
 
 Shared (src/shared/, bundled into all three)
@@ -462,7 +466,7 @@ whether it pays off) and B1 (publishing), on hold because it changes the bucket.
 - `helios-core` 2.x changed several signatures (see Java Handling). Read `node_modules/helios-core/dist/**/*.d.ts` before assuming an API shape.
 - `resources/icon.png` is the studio icon (1024×1024, transparent) and the app icon for every target. `resources/` is electron-vite's **public directory** for main: `import icon from '…/icon.png?asset&asarUnpack'` does not copy the file, it resolves to `../../resources/icon.png` next to the bundle (rewritten to `app.asar.unpacked`). That is why `electron-builder.yml` lists it under both `files` and `asarUnpack` — `buildResources` is excluded from the app otherwise, and the window icon would point at nothing.
 - `.env` is not bundled into the packaged app and nothing reads it at runtime. Anything the main process needs from it goes through a `define` in `electron.vite.config.mjs`, the way `__APP_VERSION__` and `__MICROSOFT_CLIENT_ID__` are done (declare the global in `eslint.config.mjs` and in the matching `env.d.ts` too).
-- Only packages the **main process** `require`s at runtime belong in `dependencies` (`fs-extra`, `helios-core`, `helios-distribution-types`, `winston`) — `externalizeDepsPlugin` leaves exactly those out of the bundle and electron-builder ships them. Build-only tooling goes in `devDependencies`. `pnpm audit --prod` should stay at 0.
+- Only packages the **main process** `require`s at runtime belong in `dependencies` (`electron-updater`, `fs-extra`, `helios-core`, `helios-distribution-types`, `winston`) — `externalizeDepsPlugin` leaves exactly those out of the bundle and electron-builder ships them. Build-only tooling goes in `devDependencies`. `pnpm audit --prod` should stay at 0.
 - The working tree is CRLF (`core.autocrlf=true`). Scripted edits must match `\r\n`, and a `\uXXXX` escape typed into a tool call can arrive as the literal character — check regexes like `/^\uFEFF/` after writing them.
 - TypeScript is pinned to **6.0.x** (`~6.0.3`): `typescript-eslint` 8 supports `<6.1`, and TypeScript 7 (the native compiler, `latest` on npm) has no API it can use yet. Do not bump it on its own. TypeScript 6 also defaults `types` to `[]`, which is why both tsconfigs list theirs explicitly (`node` for main, `vite/client` for the renderer).
 - Build-time globals are declared twice on purpose: for ESLint in `eslint.config.mjs` and for the type checker in `src/main/env.d.ts` / `src/renderer/src/env.d.ts`. A new `define` in `electron.vite.config.mjs` goes in both, and in `vitest.config.mjs` if tested code reads it. `window.electronAPI` is typed in the renderer's `env.d.ts` as the contract's `ElectronAPI`.

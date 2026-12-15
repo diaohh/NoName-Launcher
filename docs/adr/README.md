@@ -60,6 +60,7 @@ made — but only the marked alternatives distinguish what was actually rejected
 | [0014](0014-skins-through-main-as-data-urls.md) | Change skins through the main process and hand textures over as data URLs | Accepted |
 | [0015](0015-incremental-typescript-migration.md) | Migrate to TypeScript incrementally, strict in every `.ts` file | Accepted |
 | [0016](0016-refresh-the-catalogue-on-demand.md) | Refresh the modpack catalogue on demand, without a server-state library | Accepted |
+| [0017](0017-auto-update-from-github-releases.md) | Update the launcher from GitHub Releases, unsigned, behind a draft | Accepted |
 
 Several ADRs carry dated addenda at the end (`## Addendum (date)`), from the 2026-09-17 audit onwards; the latest, from 2026-11-09, record the `LaunchManager` split in 0005, 0013 and 0015.
 

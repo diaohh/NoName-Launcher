@@ -88,6 +88,11 @@ export const ERROR_CODE = {
   DOWNLOAD_RATE_LIMITED: 'DOWNLOAD_RATE_LIMITED',
   DOWNLOAD_FAILED: 'DOWNLOAD_FAILED',
 
+  // Launcher updates
+  UPDATE_NOT_READY: 'UPDATE_NOT_READY',
+  // Installing restarts the launcher, which would interrupt a launch being prepared.
+  UPDATE_BLOCKED_BY_LAUNCH: 'UPDATE_BLOCKED_BY_LAUNCH',
+
   UNKNOWN: 'UNKNOWN'
 } as const
 

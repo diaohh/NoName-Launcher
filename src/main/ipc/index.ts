@@ -6,6 +6,7 @@ import { distributionHandlers } from './distribution.ipc'
 import { launchHandlers } from './launch.ipc'
 import { logsHandlers } from './logs.ipc'
 import { skinsHandlers } from './skins.ipc'
+import { updateHandlers, watchUpdates } from './update.ipc'
 import { windowHandlers, watchWindow } from './window.ipc'
 
 /**
@@ -21,10 +22,12 @@ export function registerAllIPC(mainWindow: BrowserWindow): void {
     ...launchHandlers(mainWindow),
     ...logsHandlers(mainWindow),
     ...skinsHandlers(mainWindow),
+    ...updateHandlers(),
     ...windowHandlers(mainWindow)
   }
   handleAll(handlers)
 
   watchSession(mainWindow)
   watchWindow(mainWindow)
+  watchUpdates(mainWindow)
 }

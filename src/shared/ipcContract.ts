@@ -102,6 +102,16 @@ export interface LaunchStatus {
   pid: number | null
 }
 
+/**
+ * The launcher's own update. A check that fails, or finds nothing, stays `idle`: the player
+ * has nothing to do about it, so it only reaches the log.
+ */
+export type UpdateStatus =
+  | { state: 'idle' }
+  | { state: 'downloading', version: string, percent: number }
+  /** Installs on the next quit, or now through `update:install`. */
+  | { state: 'ready', version: string }
+
 /** What every invoke handler answers with: an Error does not survive the boundary. */
 export type IpcResult<T> =
   | { ok: true, data: T }
@@ -144,6 +154,10 @@ export interface InvokeContract {
   /** The path the logs were saved to, or null when the player cancelled. */
   [Channels.LOGS_EXPORT]: (text: string) => string | null
 
+  [Channels.UPDATE_GET_STATUS]: () => UpdateStatus
+  /** Quits and installs; refused while a launch is being prepared. */
+  [Channels.UPDATE_INSTALL]: () => void
+
   [Channels.SKINS_GET_STATE]: () => SkinState
   /** The worn skin as a `data:` URL, for the avatar; null with no skin. */
   [Channels.SKINS_GET_ACTIVE_TEXTURE]: () => string | null
@@ -170,6 +184,7 @@ export interface EventContract {
   [Channels.LAUNCH_PROGRESS]: LaunchProgress
   [Channels.AUTH_TOKEN_EXPIRED]: SessionExpired
   [Channels.WINDOW_MAXIMIZED_CHANGED]: boolean
+  [Channels.UPDATE_STATUS_CHANGED]: UpdateStatus
   /** A launch is being prepared and the player tried to close: the renderer asks first. */
   [Channels.WINDOW_CLOSE_REQUESTED]: void
 }
@@ -224,6 +239,10 @@ export interface BridgeMethods {
   onLaunchProgress: typeof Channels.LAUNCH_PROGRESS
 
   logsExport: typeof Channels.LOGS_EXPORT
+
+  updateGetStatus: typeof Channels.UPDATE_GET_STATUS
+  updateInstall: typeof Channels.UPDATE_INSTALL
+  onUpdateStatusChanged: typeof Channels.UPDATE_STATUS_CHANGED
 
   skinsGetState: typeof Channels.SKINS_GET_STATE
   skinsGetActiveTexture: typeof Channels.SKINS_GET_ACTIVE_TEXTURE
