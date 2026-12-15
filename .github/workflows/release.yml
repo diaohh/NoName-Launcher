@@ -49,6 +49,15 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
 
+      # electron-builder uploads the installer, the blockmap and latest.yml in parallel, and each
+      # upload creates the draft when it finds none: v0.4.1 came out as two drafts with the files
+      # split between them. Creating it first leaves every upload one draft to find.
+      - name: Create the draft release
+        shell: bash
+        run: gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "${GITHUB_REF_NAME#v}" --notes ""
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build and upload to a draft release
         run: pnpm exec electron-vite build && pnpm exec electron-builder --win --publish always
         env:
