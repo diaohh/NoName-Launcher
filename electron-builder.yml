@@ -11,14 +11,26 @@ files:
   - resources/icon.png
 asarUnpack:
   - resources/icon.png
+# The installer only: electron-updater cannot update a portable build, and the portable one
+# kept its data in %APPDATA% anyway.
 win:
   target:
     - nsis
-    - portable
   icon: resources/icon.png
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
+  # No spaces: GitHub renames release assets that have them, and latest.yml has to name the
+  # asset exactly as it was uploaded.
+  artifactName: ${productName}-Setup-${version}.${ext}
+# Where electron-updater looks for new versions (ADR-0017): the latest release of the public
+# repository, through latest.yml. `pnpm release` and the Release workflow upload to a draft,
+# which reaches players only once it is published by hand on GitHub.
+publish:
+  provider: github
+  owner: diaohh
+  repo: NoName-Launcher
+  releaseType: draft
 linux:
   target: AppImage
   icon: resources/icon.png

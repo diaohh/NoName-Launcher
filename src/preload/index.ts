@@ -70,6 +70,11 @@ const api: ElectronAPI = {
   // Logs
   logsExport: invoke(Channels.LOGS_EXPORT),
 
+  // Launcher updates
+  updateGetStatus: invoke(Channels.UPDATE_GET_STATUS),
+  updateInstall: invoke(Channels.UPDATE_INSTALL),
+  onUpdateStatusChanged: subscribe(Channels.UPDATE_STATUS_CHANGED),
+
   // Skins
   skinsGetState: invoke(Channels.SKINS_GET_STATE),
   skinsGetActiveTexture: invoke(Channels.SKINS_GET_ACTIVE_TEXTURE),

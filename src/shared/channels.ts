@@ -41,6 +41,11 @@ export const Channels = {
   // Logs
   LOGS_EXPORT: 'logs:export',
 
+  // Launcher updates (electron-updater, from GitHub Releases)
+  UPDATE_GET_STATUS: 'update:getStatus',
+  UPDATE_INSTALL: 'update:install',
+  UPDATE_STATUS_CHANGED: 'update:statusChanged',
+
   // Skins. Every call to Mojang happens in main, which holds the token; the renderer only
   // ever receives textures as data URLs.
   SKINS_GET_STATE: 'skins:getState',

@@ -1,8 +1,9 @@
-import { downloadQueue, getExpectedDownloadSize, HashAlgo } from 'helios-core/dl'
+import { getExpectedDownloadSize, HashAlgo } from 'helios-core/dl'
 import ConfigManager from './ConfigManager'
 import ManifestManager from './ManifestManager'
 import Logger from '../utils/Logger'
 import { hashFile, validateLocalFile } from '../utils/FileUtils'
+import { downloadAll } from '../utils/DownloadQueue'
 import { compileIgnore, resolvePolicy, strictRoots } from '../../shared/PackPolicy'
 import { isSafeRelativePath, resolveInside } from '../utils/PathUtils'
 import { ERROR_CODE } from '../../shared/errorCodes'
@@ -17,6 +18,12 @@ import fs from 'fs-extra'
 const logger = Logger.getLogger('DistributionManager')
 
 const toMB = (bytes: number) => (bytes / 1024 / 1024).toFixed(1)
+
+/**
+ * Fewer files in flight than for Mojang's CDN. A pack is served from our own bucket, and the
+ * public r2.dev URL rate-limits a large first download (1884 files) at helios' 15.
+ */
+const MODPACK_CONCURRENCY = 8
 
 const STATE_FILE = '.nnl-state.json'
 const STATE_VERSION = 1
@@ -346,7 +353,7 @@ class DistributionManager {
 
             const totalSize = getExpectedDownloadSize(downloads)
 
-            await downloadQueue(downloads, (received) => {
+            await downloadAll(downloads, (received) => {
                 if (progressCallback) {
                     progressCallback({
                         current: received,
@@ -354,7 +361,7 @@ class DistributionManager {
                         message: `Descargando archivos del modpack... ${toMB(received)} MB / ${toMB(totalSize)} MB`
                     })
                 }
-            })
+            }, { concurrency: MODPACK_CONCURRENCY })
 
             for (const download of downloads) {
                 if (!await validateLocalFile(download.path, download.algo, download.hash)) {

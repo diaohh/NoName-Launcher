@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ipc } from '../../services/ipcClient'
+import UpdateNotice from './UpdateNotice'
 
 const DRAG = '[-webkit-app-region:drag]'
 const NO_DRAG = '[-webkit-app-region:no-drag]'
@@ -65,6 +66,8 @@ export default function TitleBar() {
       </span>
 
       <div className="flex items-stretch">
+        <UpdateNotice />
+
         <WindowButton onClick={ipc.window.minimize} label="Minimizar">
           <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
             <path d="M0.5 5H9.5" stroke="currentColor" strokeWidth="1" />

@@ -1,6 +1,7 @@
-import { MojangIndexProcessor, downloadQueue, getExpectedDownloadSize } from 'helios-core/dl'
+import { MojangIndexProcessor, getExpectedDownloadSize } from 'helios-core/dl'
 import ConfigManager from './ConfigManager'
 import Logger from '../utils/Logger'
+import { downloadAll } from '../utils/DownloadQueue'
 import { ERROR_CODE } from '../../shared/errorCodes'
 import { LauncherError } from '../../shared/LauncherError'
 import type { StepProgress } from '../../shared/launchProgress'
@@ -70,7 +71,7 @@ class MinecraftDownloadManager {
 
             report(10, 'download', 'Descargando archivos...')
 
-            await downloadQueue(allDownloads, (received) => {
+            await downloadAll(allDownloads, (received) => {
                 const percent = 10 + Math.floor((received / totalSize) * 90)
                 const mbDownloaded = (received / 1024 / 1024).toFixed(1)
                 const mbTotal = (totalSize / 1024 / 1024).toFixed(1)
@@ -84,6 +85,10 @@ class MinecraftDownloadManager {
 
             return versionJson
         } catch (err) {
+            // `downloadAll` already words its failures for the player (a rate limit is not
+            // a connection problem).
+            if (err instanceof LauncherError) throw err
+
             // MojangIndexProcessor reports in English and its messages reach the player
             // untouched. The original stays as the cause and in the log.
             logger.error('Minecraft download failed:', err)

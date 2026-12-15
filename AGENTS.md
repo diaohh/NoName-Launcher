@@ -34,6 +34,8 @@ pnpm package:linux  # AppImage
 pnpm package:mac    # DMG
 ```
 
+**Releases** ([ADR-0017](docs/adr/0017-auto-update-from-github-releases.md)): bump `version` in `package.json`, merge to `main`, then `git tag vX.Y.Z && git push origin vX.Y.Z`. `.github/workflows/release.yml` runs lint, typecheck and tests, refuses a tag that does not match `package.json`, and uploads the installer, its blockmap and `latest.yml` to a **draft** release. Installed launchers only see it once the draft is published by hand on GitHub. The build-time variables come from the repository's Actions secrets, not `.env`. A published version number is never reused, and a rollback is a higher version.
+
 Package manager is **pnpm** (not npm or yarn). `package.json` lists `pnpm.onlyBuiltDependencies` — pnpm 10 skips postinstall scripts unless a package is on it. `electron` is deliberately **not** there: since Electron 42 the package has no postinstall and downloads its binary on first use, but electron-vite reads `node_modules/electron/path.txt` directly and fails with "Electron uninstall" if the binary is missing. That is why `pnpm dev` and `pnpm preview` run `install-electron` first (it exits at once when the binary is already there).
 
 ## Verifying Changes
@@ -66,7 +68,8 @@ Main Process (src/main/)          Preload (src/preload/)       Renderer (src/ren
 │   ├── ManifestManager.ts                                      │   ├── firebase.ts
 │   ├── ModLoaderManager.ts                                     │   └── firestoreService.ts (toModpack)
 │   ├── MinecraftDownloadManager.ts                             ├── hooks/
-│   └── SkinManager.ts (Mojang profile, skin vault)             │   ├── useServers.ts
+│   ├── SkinManager.ts (Mojang profile, skin vault)             │   ├── useServers.ts
+│   └── UpdateManager.ts (the launcher's own updates)           │
 ├── types/ (config.json, pack manifest, Mojang version JSON)    │   └── useIpcResource.ts
 ├── windows/msftAuth.ts (Microsoft sign-in window)              └── components/{feature}/
 ├── constants.ts (build-time MICROSOFT_CLIENT_ID)
@@ -79,6 +82,7 @@ Main Process (src/main/)          Preload (src/preload/)       Renderer (src/ren
     ├── launch.ipc.ts
     ├── logs.ipc.ts (logs:export)
     ├── skins.ipc.ts (skins:*)
+    ├── update.ipc.ts (update:*)
     └── window.ipc.ts (controls, maximize state, close guard)
 
 Shared (src/shared/, bundled into all three)
@@ -194,7 +198,7 @@ Every step reports through a single `progressCallback`; the renderer maps `type`
 auth (validate/refresh MS token)
   → manifest        (ManifestManager.fetch — sha256-verified against the Firestore pointer)
   → validation      (DistributionManager.planSync — sha256 per file, size+mtime fast path)
-  → download_mods   (DistributionManager.applySync — orphan deletion + helios downloadQueue)
+  → download_mods   (DistributionManager.applySync — orphan deletion + DownloadQueue.downloadAll)
   → download        (MinecraftDownloadManager — helios MojangIndexProcessor, returns the version manifest)
   → java            (JavaManager.ensureJava — validate → discover → download)
   → modloader       (ModLoaderManager.installModLoader — Forge installer / Fabric Meta profile)
@@ -305,6 +309,7 @@ The required Java major comes from the Mojang manifest (`javaVersion.majorVersio
 - `FileUtils` — `hashFile` / `validateLocalFile`, streaming. Every downloaded artifact is validated with it; never re-implement hashing with `readFileSync`. `validateLocalFile` with no expected hash accepts **any file that exists**, and helios writes downloads straight to their final path. So never pass it a null hash if one can be obtained: loader libraries without `sha1` (Fabric's `fabric-loader` and `intermediary`) get theirs from the maven via `LaunchCommand.fetchPublishedSha1`. `writeFileAtomicSync` (tmp + fsync + rename) is the one atomic writer, shared by `config.json` and the skin vault.
 - `PathUtils` — `resolveInside` / `isSafeRelativePath`. Every path built from manifest, renderer or network data goes through `resolveInside`.
 - `HttpUtils` — `fetchWithTimeout` for small JSON/text requests. Never call bare `fetch` in main.
+- `DownloadQueue` — `downloadAll(assets, onProgress, { concurrency })`, the one queue for file downloads, on top of helios' `downloadFile`. It retries 429/408/5xx with backoff and `Retry-After` (helios only retries a request with no answer), stops starting files once one has failed, throws `DOWNLOAD_RATE_LIMITED`/`DOWNLOAD_FAILED`, and **deletes a file before downloading over it**: Windows refuses to open a hidden or read-only file for writing (EPERM), and mods hide their own state files. Pack files go 8 at a time (`MODPACK_CONCURRENCY`), Mojang's and the loader's 15.
 - `MavenUtils` — `mavenToRelativePath` / `mavenToUrl` for Maven-coordinate libraries.
 - `GameOutput` — `readLines(stream, onLines)`: whole lines from a child's stdout/stderr, one callback per chunk.
 - `StartupTracker` — `STARTUP_MILESTONES` and `createStartupTracker(report)`, the heuristic behind the `game_startup` bar.
@@ -386,7 +391,7 @@ VITE_FIREBASE_PROJECT_ID=...
 
 **DRY** — one mechanism per job.
 
-- Downloads go through `helios-core/dl` (`downloadQueue`, `downloadFile`): it already does retries and concurrency. Do not add another `got.stream` + `createWriteStream` loop — `got` is intentionally not a direct dependency anymore.
+- Downloads go through `utils/DownloadQueue.downloadAll`, which runs helios' `downloadFile` with our concurrency and retries. Do not call helios' `downloadQueue` (it retries no HTTP error) nor add another `got.stream` + `createWriteStream` loop — `got` is intentionally not a direct dependency anymore. A single file (the JDK) may still call `downloadFile` directly.
 - Mod-loader knowledge (detect type, resolve version, build version string) lives in `ModLoaderManager` only.
 - Constants shared by main and renderer (client id, launcher name/version) come from a single source, not per-file fallbacks. The launcher version is `package.json`, not a literal: the main process reads `app.getName()` / `app.getVersion()`, and the renderer gets `__APP_VERSION__`, inlined at build time by `electron.vite.config.mjs` because it is sandboxed and cannot read the file.
 - Adding an IPC call means touching every layer (channels → contract → handler → preload → ipcClient); the contract in `ipcContract.ts` makes a missing one a compile error rather than a dead channel.
@@ -423,7 +428,7 @@ The mechanisms for this exist and are the ones to reuse (branch `fix/p1-hardenin
   (`MODPACK_INVALID`) and is the only source of the `ModpackId` that `instanceDirFor` takes, and `ConfigManager.getVersionDirectory/getVersionJsonPath` is the only way
   to build `versions/<id>`
 - **Network**: `HttpUtils.fetchWithTimeout(url, what, { timeoutMs })` for JSON/text requests
-  (`NETWORK_TIMEOUT` / `NETWORK_ERROR`); files still go through `helios-core/dl`
+  (`NETWORK_TIMEOUT` / `NETWORK_ERROR`); files go through `DownloadQueue.downloadAll`
 - **Settings**: `config.ipc.ts` validates every setter (`CONFIG_INVALID_VALUE`), and
   `setJavaExecutable` only accepts an existing, absolute `java`/`javaw`
 - **Persistence**: `ConfigManager.save()` is atomic (tmp + fsync + rename), asynchronous and
@@ -461,7 +466,7 @@ whether it pays off) and B1 (publishing), on hold because it changes the bucket.
 - `helios-core` 2.x changed several signatures (see Java Handling). Read `node_modules/helios-core/dist/**/*.d.ts` before assuming an API shape.
 - `resources/icon.png` is the studio icon (1024×1024, transparent) and the app icon for every target. `resources/` is electron-vite's **public directory** for main: `import icon from '…/icon.png?asset&asarUnpack'` does not copy the file, it resolves to `../../resources/icon.png` next to the bundle (rewritten to `app.asar.unpacked`). That is why `electron-builder.yml` lists it under both `files` and `asarUnpack` — `buildResources` is excluded from the app otherwise, and the window icon would point at nothing.
 - `.env` is not bundled into the packaged app and nothing reads it at runtime. Anything the main process needs from it goes through a `define` in `electron.vite.config.mjs`, the way `__APP_VERSION__` and `__MICROSOFT_CLIENT_ID__` are done (declare the global in `eslint.config.mjs` and in the matching `env.d.ts` too).
-- Only packages the **main process** `require`s at runtime belong in `dependencies` (`fs-extra`, `helios-core`, `helios-distribution-types`, `winston`) — `externalizeDepsPlugin` leaves exactly those out of the bundle and electron-builder ships them. Build-only tooling goes in `devDependencies`. `pnpm audit --prod` should stay at 0.
+- Only packages the **main process** `require`s at runtime belong in `dependencies` (`electron-updater`, `fs-extra`, `helios-core`, `helios-distribution-types`, `winston`) — `externalizeDepsPlugin` leaves exactly those out of the bundle and electron-builder ships them. Build-only tooling goes in `devDependencies`. `pnpm audit --prod` should stay at 0.
 - The working tree is CRLF (`core.autocrlf=true`). Scripted edits must match `\r\n`, and a `\uXXXX` escape typed into a tool call can arrive as the literal character — check regexes like `/^\uFEFF/` after writing them.
 - TypeScript is pinned to **6.0.x** (`~6.0.3`): `typescript-eslint` 8 supports `<6.1`, and TypeScript 7 (the native compiler, `latest` on npm) has no API it can use yet. Do not bump it on its own. TypeScript 6 also defaults `types` to `[]`, which is why both tsconfigs list theirs explicitly (`node` for main, `vite/client` for the renderer).
 - Build-time globals are declared twice on purpose: for ESLint in `eslint.config.mjs` and for the type checker in `src/main/env.d.ts` / `src/renderer/src/env.d.ts`. A new `define` in `electron.vite.config.mjs` goes in both, and in `vitest.config.mjs` if tested code reads it. `window.electronAPI` is typed in the renderer's `env.d.ts` as the contract's `ElectronAPI`.

@@ -2,11 +2,12 @@ import os from 'os'
 import path from 'path'
 import fs from 'fs-extra'
 import { app, screen } from 'electron'
-import { downloadQueue, getExpectedDownloadSize, HashAlgo, type Asset } from 'helios-core/dl'
+import { getExpectedDownloadSize, HashAlgo, type Asset } from 'helios-core/dl'
 import ConfigManager from './ConfigManager'
 import DistributionManager, { type SelectedServer } from './DistributionManager'
 import Logger from '../utils/Logger'
 import { validateLocalFile } from '../utils/FileUtils'
+import { downloadAll } from '../utils/DownloadQueue'
 import { mavenToRelativePath, mavenToUrl } from '../utils/MavenUtils'
 import { resolveInside } from '../utils/PathUtils'
 import { fetchWithTimeout } from '../utils/HttpUtils'
@@ -165,7 +166,7 @@ class LaunchCommand {
             const totalSize = getExpectedDownloadSize(pending)
             logger.info(`Downloading ${pending.length} mod loader libraries`)
 
-            await downloadQueue(pending, (received) => {
+            await downloadAll(pending, (received) => {
                 if (progressCallback) {
                     progressCallback({
                         current: received,

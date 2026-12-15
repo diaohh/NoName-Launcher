@@ -92,6 +92,11 @@ export const ipc = {
   logs: {
     export: invoke('logsExport')
   },
+  update: {
+    getStatus: invoke('updateGetStatus'),
+    install: invoke('updateInstall'),
+    onStatusChanged: subscribe('onUpdateStatusChanged')
+  },
   skins: {
     getState: invoke('skinsGetState'),
     getActiveTexture: invoke('skinsGetActiveTexture'),
