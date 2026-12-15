@@ -194,7 +194,7 @@ Every step reports through a single `progressCallback`; the renderer maps `type`
 auth (validate/refresh MS token)
   → manifest        (ManifestManager.fetch — sha256-verified against the Firestore pointer)
   → validation      (DistributionManager.planSync — sha256 per file, size+mtime fast path)
-  → download_mods   (DistributionManager.applySync — orphan deletion + helios downloadQueue)
+  → download_mods   (DistributionManager.applySync — orphan deletion + DownloadQueue.downloadAll)
   → download        (MinecraftDownloadManager — helios MojangIndexProcessor, returns the version manifest)
   → java            (JavaManager.ensureJava — validate → discover → download)
   → modloader       (ModLoaderManager.installModLoader — Forge installer / Fabric Meta profile)
@@ -305,6 +305,7 @@ The required Java major comes from the Mojang manifest (`javaVersion.majorVersio
 - `FileUtils` — `hashFile` / `validateLocalFile`, streaming. Every downloaded artifact is validated with it; never re-implement hashing with `readFileSync`. `validateLocalFile` with no expected hash accepts **any file that exists**, and helios writes downloads straight to their final path. So never pass it a null hash if one can be obtained: loader libraries without `sha1` (Fabric's `fabric-loader` and `intermediary`) get theirs from the maven via `LaunchCommand.fetchPublishedSha1`. `writeFileAtomicSync` (tmp + fsync + rename) is the one atomic writer, shared by `config.json` and the skin vault.
 - `PathUtils` — `resolveInside` / `isSafeRelativePath`. Every path built from manifest, renderer or network data goes through `resolveInside`.
 - `HttpUtils` — `fetchWithTimeout` for small JSON/text requests. Never call bare `fetch` in main.
+- `DownloadQueue` — `downloadAll(assets, onProgress, { concurrency })`, the one queue for file downloads, on top of helios' `downloadFile`. It retries 429/408/5xx with backoff and `Retry-After` (helios only retries a request with no answer), stops starting files once one has failed, throws `DOWNLOAD_RATE_LIMITED`/`DOWNLOAD_FAILED`, and **deletes a file before downloading over it**: Windows refuses to open a hidden or read-only file for writing (EPERM), and mods hide their own state files. Pack files go 8 at a time (`MODPACK_CONCURRENCY`), Mojang's and the loader's 15.
 - `MavenUtils` — `mavenToRelativePath` / `mavenToUrl` for Maven-coordinate libraries.
 - `GameOutput` — `readLines(stream, onLines)`: whole lines from a child's stdout/stderr, one callback per chunk.
 - `StartupTracker` — `STARTUP_MILESTONES` and `createStartupTracker(report)`, the heuristic behind the `game_startup` bar.
@@ -386,7 +387,7 @@ VITE_FIREBASE_PROJECT_ID=...
 
 **DRY** — one mechanism per job.
 
-- Downloads go through `helios-core/dl` (`downloadQueue`, `downloadFile`): it already does retries and concurrency. Do not add another `got.stream` + `createWriteStream` loop — `got` is intentionally not a direct dependency anymore.
+- Downloads go through `utils/DownloadQueue.downloadAll`, which runs helios' `downloadFile` with our concurrency and retries. Do not call helios' `downloadQueue` (it retries no HTTP error) nor add another `got.stream` + `createWriteStream` loop — `got` is intentionally not a direct dependency anymore. A single file (the JDK) may still call `downloadFile` directly.
 - Mod-loader knowledge (detect type, resolve version, build version string) lives in `ModLoaderManager` only.
 - Constants shared by main and renderer (client id, launcher name/version) come from a single source, not per-file fallbacks. The launcher version is `package.json`, not a literal: the main process reads `app.getName()` / `app.getVersion()`, and the renderer gets `__APP_VERSION__`, inlined at build time by `electron.vite.config.mjs` because it is sandboxed and cannot read the file.
 - Adding an IPC call means touching every layer (channels → contract → handler → preload → ipcClient); the contract in `ipcContract.ts` makes a missing one a compile error rather than a dead channel.
@@ -423,7 +424,7 @@ The mechanisms for this exist and are the ones to reuse (branch `fix/p1-hardenin
   (`MODPACK_INVALID`) and is the only source of the `ModpackId` that `instanceDirFor` takes, and `ConfigManager.getVersionDirectory/getVersionJsonPath` is the only way
   to build `versions/<id>`
 - **Network**: `HttpUtils.fetchWithTimeout(url, what, { timeoutMs })` for JSON/text requests
-  (`NETWORK_TIMEOUT` / `NETWORK_ERROR`); files still go through `helios-core/dl`
+  (`NETWORK_TIMEOUT` / `NETWORK_ERROR`); files go through `DownloadQueue.downloadAll`
 - **Settings**: `config.ipc.ts` validates every setter (`CONFIG_INVALID_VALUE`), and
   `setJavaExecutable` only accepts an existing, absolute `java`/`javaw`
 - **Persistence**: `ConfigManager.save()` is atomic (tmp + fsync + rename), asynchronous and

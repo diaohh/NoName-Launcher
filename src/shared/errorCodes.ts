@@ -83,6 +83,10 @@ export const ERROR_CODE = {
   // Network
   NETWORK_TIMEOUT: 'NETWORK_TIMEOUT',
   NETWORK_ERROR: 'NETWORK_ERROR',
+  // A file download (`utils/DownloadQueue`): the server kept answering 429 after every retry,
+  // or the download failed for any other reason.
+  DOWNLOAD_RATE_LIMITED: 'DOWNLOAD_RATE_LIMITED',
+  DOWNLOAD_FAILED: 'DOWNLOAD_FAILED',
 
   UNKNOWN: 'UNKNOWN'
 } as const

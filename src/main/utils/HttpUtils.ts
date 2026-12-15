@@ -10,7 +10,7 @@ export const DEFAULT_TIMEOUT_MS = 30 * 1000
  * Plain `fetch` has no timeout: a connection that stalls leaves the launch sitting on
  * "Descargando manifest..." forever, and there is no cancel button yet. Its own failures
  * reach the player as an English "fetch failed". This is for small JSON and text requests;
- * file downloads go through `helios-core/dl`, which has its own retries.
+ * file downloads go through `DownloadQueue.downloadAll`, which has its own retries.
  *
  * Only the transport is handled here. A non-2xx response is returned as-is so each caller
  * can word its own error.
