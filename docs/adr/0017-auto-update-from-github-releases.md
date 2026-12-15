@@ -2,7 +2,7 @@
 
 - **Status**: Accepted
 - **Date**: 2026-12-14
-- **Commit**: (pending)
+- **Commit**: `6976458`
 
 ## Context
 
